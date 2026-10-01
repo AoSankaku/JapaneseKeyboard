@@ -180,6 +180,7 @@ data class ImePreferencesSnapshot(
     val qwertyLandscapePositionPreferenceValue: Boolean,
     val qwertyLandscapeBottomMarginPreferenceValue: Int,
     val zenzEnableStatePreference: Boolean,
+    val zenzFloatingCandidatePreference: Boolean,
     val zenzaiEnableStatePreference: Boolean,
     val zenzProfilePreference: String,
     val zenzEnableLongPressConversionPreference: Boolean,
@@ -605,6 +606,8 @@ data class ImePreferencesSnapshot(
                     appPreference.qwerty_keyboard_vertical_margin_bottom_landscape ?: 0,
                 zenzEnableStatePreference =
                     AppVariantConfig.hasZenz && appPreference.enable_zenz_preference,
+                zenzFloatingCandidatePreference =
+                    AppVariantConfig.hasZenz && appPreference.zenz_floating_candidate_preference,
                 zenzaiEnableStatePreference =
                     AppVariantConfig.hasZenz && appPreference.enable_zenzai_preference,
                 zenzProfilePreference = appPreference.zenz_profile_preference,

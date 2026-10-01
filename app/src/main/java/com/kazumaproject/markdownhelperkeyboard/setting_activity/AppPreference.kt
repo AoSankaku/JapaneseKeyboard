@@ -117,6 +117,7 @@ object AppPreference {
     const val KEY_SOUND_VOLUME_PERCENT_KEY = "key_sound_volume_percent_preference"
     const val ALLOW_FULLSCREEN_MODE_KEY = "allow_fullscreen_mode_preference"
     const val INLINE_SUGGESTION_ENABLED_KEY = "inline_suggestion_enabled_preference"
+    const val ZENZ_FLOATING_CANDIDATE_PREFERENCE_KEY = "zenz_floating_candidate_preference"
     internal const val CANDIDATE_HEIGHT_DEFAULTS_MIGRATION_VERSION_KEY =
         "candidate_height_defaults_migration_version_preference"
     private const val MIN_CANDIDATE_VISIBLE_HEIGHT_DP = 30
@@ -694,6 +695,9 @@ object AppPreference {
 
     private val ENABLE_ZENZ_PREFERENCE =
         Pair("enable_ai_conversion_zenz_preference", false)
+
+    private val ZENZ_FLOATING_CANDIDATE_PREFERENCE =
+        Pair(ZENZ_FLOATING_CANDIDATE_PREFERENCE_KEY, false)
 
     private val ENABLE_ZENZAI_PREFERENCE =
         Pair("enable_ai_conversion_zenzai_preference", false)
@@ -3765,6 +3769,15 @@ object AppPreference {
         )
         set(value) = preferences.edit {
             it.putBoolean(ENABLE_ZENZ_PREFERENCE.first, value)
+        }
+
+    var zenz_floating_candidate_preference: Boolean
+        get() = preferences.getBoolean(
+            ZENZ_FLOATING_CANDIDATE_PREFERENCE.first,
+            ZENZ_FLOATING_CANDIDATE_PREFERENCE.second
+        )
+        set(value) = preferences.edit {
+            it.putBoolean(ZENZ_FLOATING_CANDIDATE_PREFERENCE.first, value)
         }
 
     var enable_zenzai_preference: Boolean

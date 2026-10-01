@@ -10,6 +10,12 @@
             app:summary="@string/enable_ai_preference_summary" />
 
         <SwitchPreferenceCompat
+            android:key="zenz_floating_candidate_preference"
+            android:title="@string/zenz_floating_candidate_title"
+            app:defaultValue="false"
+            app:summary="@string/zenz_floating_candidate_summary" />
+
+        <SwitchPreferenceCompat
             android:dependency="enable_ai_conversion_zenz_preference"
             android:key="enable_ai_conversion_zenzai_preference"
             android:summary="@string/enable_ai_conversion_zenz_preference_summary"

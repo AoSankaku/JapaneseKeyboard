@@ -537,6 +537,7 @@ object SettingDestinations {
         "user_template_preference",
         "text_macro_candidate_preference",
         "enable_ai_conversion_zenz_preference",
+        "zenz_floating_candidate_preference",
         "enable_zenz_rerank_preference",
         "zenz_model_select_preference",
         "enable_zenz_right_context_preference",

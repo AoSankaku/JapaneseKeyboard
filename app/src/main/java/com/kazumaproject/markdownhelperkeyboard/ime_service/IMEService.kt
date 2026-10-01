@@ -293,6 +293,7 @@ import com.kazumaproject.markdownhelperkeyboard.physical_keyboard.FloatingPhysic
 import com.kazumaproject.markdownhelperkeyboard.physical_keyboard.PhysicalToolbarSettings
 import com.kazumaproject.markdownhelperkeyboard.ime_service.composing_guide.ComposingGuideController
 import com.kazumaproject.markdownhelperkeyboard.ime_service.composing_guide.FloatingWindowCoordinates
+import com.kazumaproject.markdownhelperkeyboard.ime_service.composing_guide.ZenzFloatingCandidateWindow
 import com.kazumaproject.markdownhelperkeyboard.ime_service.composing_guide.canShowComposingGuide
 import com.kazumaproject.markdownhelperkeyboard.ime_service.flick_preview.ComposingTextArbiter
 import com.kazumaproject.markdownhelperkeyboard.ime_service.flick_preview.FlickInputPreviewCoordinator
@@ -925,6 +926,7 @@ class IMEService : InputMethodService(), LifecycleOwner, InputConnection,
     private var runtimeInputPreferenceListenerRegistered = false
     private val runtimeInputPreferenceKeys = setOf(
         AppPreference.INLINE_SUGGESTION_ENABLED_KEY,
+        AppPreference.ZENZ_FLOATING_CANDIDATE_PREFERENCE_KEY,
         AppPreference.FLICK_SENSITIVITY_KEY,
         AppPreference.FLICK_THRESHOLD_SHAPE_KEY,
         AppPreference.TFBI_DIAGONAL_RECOGNITION_MODE_KEY,
@@ -1124,6 +1126,7 @@ class IMEService : InputMethodService(), LifecycleOwner, InputConnection,
             toggle = inlineSuggestionToggleForCandidateStrip(),
         )
         suggestionAdapter?.submitContent(content, inlineSuggestionState)
+        updateZenzFloatingCandidateWindow()
         if (floatingCandidateSurfaceActive || isKeyboardFloatingMode != true) {
             mainLayoutBinding?.let { binding ->
                 setMainSuggestionColumn(binding)
@@ -1842,6 +1845,8 @@ class IMEService : InputMethodService(), LifecycleOwner, InputConnection,
     private var sumireLastInputModePresentationPreference: String = "native"
 
     private var zenzEnableStatePreference: Boolean? = false
+    private var zenzFloatingCandidatePreference: Boolean = false
+    private var zenzFloatingCandidateWindow: ZenzFloatingCandidateWindow? = null
     private var zenzaiEnableStatePreference: Boolean? = false
     private var zenzProfilePreference: String? = ""
     private var zenzEnableLongPressConversionPreference: Boolean? = false
@@ -3340,6 +3345,96 @@ class IMEService : InputMethodService(), LifecycleOwner, InputConnection,
         layoutEditing = keyboardLayoutEditState.value is KeyboardLayoutEditState.Enabled,
     )
 
+    private fun startZenzFloatingCandidateWindow() {
+        if (!zenzFloatingCandidatePreference || !isInputViewActive) return
+        val host = mainLayoutBinding?.keyboardTouchEffectContainer ?: return
+        val window = zenzFloatingCandidateWindow ?: ZenzFloatingCandidateWindow(
+            context = this,
+            onCandidateClick = ::onZenzFloatingCandidateClick,
+            colors = ::resolveCandidatePanelColors,
+        ).also { zenzFloatingCandidateWindow = it }
+        window.setKeyboardFont(KeyboardFontApplicator.processSnapshot)
+        window.start(host)
+        updateZenzFloatingCandidateWindow()
+    }
+
+    private fun currentZenzFloatingCandidateOrNull(): Candidate? {
+        if (!zenzFloatingCandidatePreference || !isInputViewActive || suppressSuggestions) return null
+        val state = _zenzLiveSlotState.value ?: return null
+        if (state.requestToken != zenzLiveRequestToken ||
+            !shouldRequestZenzLiveGenerate(state.displayInput, state.source)
+        ) return null
+        val target = state.bunsetsuTarget
+        if (target == null) {
+            if (state.displayInput != inputString.value || isBunsetsuCursorMoveSessionActive()) return null
+        } else if (!isCurrentBunsetsuZenzTarget(target)) {
+            return null
+        }
+        if (inlineSuggestionDisplayState.surface == InlineSuggestionSurface.Inline &&
+            currentInlineSuggestionViews.isNotEmpty()
+        ) return null
+        return state.candidate ?: if (state.isLoading) {
+            buildZenzLiveLoadingCandidate(state.displayInput)
+        } else {
+            null
+        }
+    }
+
+    private fun updateZenzFloatingCandidateWindow() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            runOnMainThread(::updateZenzFloatingCandidateWindow)
+            return
+        }
+        val candidate = currentZenzFloatingCandidateOrNull()
+        zenzFloatingCandidateWindow?.update(
+            text = candidate?.string,
+            loading = candidate != null && _zenzLiveSlotState.value?.isLoading == true,
+            textSizeSp = appPreference.candidate_letter_size ?: 14f,
+        )
+    }
+
+    private fun floatingZenzClickCandidates(candidate: Candidate): List<Candidate> {
+        val session = bunsetsuConversionSession
+        if (session != null && isBunsetsuCursorMoveSessionActive() && session.segments.isNotEmpty()) {
+            val focused = session.focusedIndex.coerceIn(0, session.segments.lastIndex)
+            return listOf(candidate) + session.segments[focused].candidates
+        }
+        return listOf(candidate) + (suggestionAdapter?.suggestions ?: emptyList())
+    }
+
+    private fun onZenzFloatingCandidateClick() {
+        val state = _zenzLiveSlotState.value ?: return
+        val candidate = currentZenzFloatingCandidateOrNull() ?: return
+        if (state.isLoading || state.candidate != candidate) return
+        val mainView = mainLayoutBinding ?: return
+        vibrate()
+        setCandidateClick(
+            candidate = candidate,
+            insertString = inputString.value,
+            currentInputMode = currentTenkeyInputMode(mainView),
+            position = 0,
+            displayedCandidates = floatingZenzClickCandidates(candidate),
+        )
+        updateZenzFloatingCandidateWindow()
+    }
+
+    private fun refreshZenzCandidatePresentationAfterModeChange() {
+        if (isBunsetsuCursorMoveSessionActive() && refreshCurrentBunsetsuSuggestionViews()) return
+        val state = _zenzLiveSlotState.value
+        val input = inputString.value
+        if (state != null && state.bunsetsuTarget == null && state.displayInput == input) {
+            val fromSnapshot = zenzLiveSnapshotDisplayInput == input
+            val localCandidates = if (fromSnapshot) zenzLiveLocalCandidatesSnapshot
+                else currentCandidateStripCandidates.withoutZenzLiveSlot(input)
+            val displayed = buildDisplayedCandidatesWithZenzSlot(localCandidates, input, state)
+            setSuggestionAdapterSuggestionsOnMain(
+                if (fromSnapshot) composeUtilityCandidates(input, displayed) else displayed
+            )
+        } else {
+            refreshCandidateStripContent()
+        }
+    }
+
     private fun startComposingGuide() {
         val host = mainLayoutBinding?.keyboardTouchEffectContainer ?: return
         if (composingGuide == null) {
@@ -3359,6 +3454,7 @@ class IMEService : InputMethodService(), LifecycleOwner, InputConnection,
     override fun onCreateInputView(): View? {
         stopSplitKeyboard()
         composingGuide?.stop()
+        zenzFloatingCandidateWindow?.stop()
         Timber.d("onCreateInputView")
         // もしコンテナがすでに存在している場合、システムが再追加できるように
         // 古い親から切り離す。
@@ -3409,6 +3505,7 @@ class IMEService : InputMethodService(), LifecycleOwner, InputConnection,
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         composingGuide?.stop()
+        zenzFloatingCandidateWindow?.stop()
         super.onStartInput(attribute, restarting)
         resetCustomToggleState()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -3504,6 +3601,14 @@ class IMEService : InputMethodService(), LifecycleOwner, InputConnection,
      */
     private fun syncRuntimeInputPreferences() {
         assertMainThread("syncRuntimeInputPreferences")
+
+        val floatingZenzEnabled = AppVariantConfig.hasZenz && appPreference.zenz_floating_candidate_preference
+        if (zenzFloatingCandidatePreference != floatingZenzEnabled) {
+            zenzFloatingCandidatePreference = floatingZenzEnabled
+            if (floatingZenzEnabled) startZenzFloatingCandidateWindow()
+            else zenzFloatingCandidateWindow?.stop()
+            if (isInputViewActive) refreshZenzCandidatePresentationAfterModeChange()
+        }
 
         val previousInlineSuggestionEnabled = inlineSuggestionEnabled
         applyInlineSuggestionEnabled(appPreference.inline_suggestion_enabled_preference)
@@ -3935,6 +4040,7 @@ class IMEService : InputMethodService(), LifecycleOwner, InputConnection,
         qwertyLandScapeBottomMarginPreferenceValue =
             preferences.qwertyLandscapeBottomMarginPreferenceValue
         zenzEnableStatePreference = preferences.zenzEnableStatePreference
+        zenzFloatingCandidatePreference = preferences.zenzFloatingCandidatePreference
         zenzaiEnableStatePreference = preferences.zenzaiEnableStatePreference
         zenzProfilePreference = preferences.zenzProfilePreference
         zenzEnableLongPressConversionPreference =
@@ -5664,6 +5770,7 @@ class IMEService : InputMethodService(), LifecycleOwner, InputConnection,
             isDevicePhysicalKeyboard(inputManager.getInputDevice(deviceId))
         }
         clearZenzLiveSlot("onStartInputView")
+        startZenzFloatingCandidateWindow()
         setSuggestionAdapterSuggestionsOnMain(emptyList())
         val candidateTextSize = appPreference.candidate_letter_size ?: 14.0f
         suggestionAdapter?.setCandidateTextSize(candidateTextSize)
@@ -6035,6 +6142,7 @@ class IMEService : InputMethodService(), LifecycleOwner, InputConnection,
     }
 
     override fun onFinishInput() {
+        zenzFloatingCandidateWindow?.stop()
         physicalKeyboardPopupPositions.reset()
         modeSwitchAwaitingCursorPosition = false
         dismissJob?.cancel()
@@ -6051,6 +6159,7 @@ class IMEService : InputMethodService(), LifecycleOwner, InputConnection,
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        zenzFloatingCandidateWindow?.stop()
         physicalKeyboardPopupPositions.reset()
         modeSwitchAwaitingCursorPosition = false
         dismissJob?.cancel()
@@ -6099,6 +6208,7 @@ class IMEService : InputMethodService(), LifecycleOwner, InputConnection,
     }
 
     override fun onWindowHidden() {
+        zenzFloatingCandidateWindow?.stop()
         floatingPhysicalToolbarWindow?.dismiss()
         imeSwitchPopupWindow?.dismiss()
         stopSplitKeyboard()
@@ -6115,6 +6225,8 @@ class IMEService : InputMethodService(), LifecycleOwner, InputConnection,
     }
 
     override fun onDestroy() {
+        zenzFloatingCandidateWindow?.destroy()
+        zenzFloatingCandidateWindow = null
         localFontScope.cancel()
         keyboardSelectionPopupWindow?.dismiss()
         stopSplitKeyboard()
@@ -6295,6 +6407,7 @@ class IMEService : InputMethodService(), LifecycleOwner, InputConnection,
         qwertyLandScapeBottomMarginPreferenceValue = null
 
         zenzEnableStatePreference = null
+        zenzFloatingCandidatePreference = false
         zenzaiEnableStatePreference = null
         zenzProfilePreference = null
         zenzEnableLongPressConversionPreference = null
@@ -7333,6 +7446,7 @@ class IMEService : InputMethodService(), LifecycleOwner, InputConnection,
         applyCandidateEmptyPopupThemeToAdapters()
         if (floatingCandidateSurfaceActive) mainLayoutBinding?.let(::configureFloatingCandidates)
         composingGuide?.refresh()
+        zenzFloatingCandidateWindow?.refresh()
     }
 
     private fun applyCandidateEmptyPopupThemeToAdapters() {
@@ -7400,6 +7514,7 @@ class IMEService : InputMethodService(), LifecycleOwner, InputConnection,
         if (::floatingPhysicalToolbarView.isInitialized) floatingPhysicalToolbarView.setKeyboardFont(snapshot)
         if (::floatingModeSwitchView.isInitialized) floatingModeSwitchView.setKeyboardFont(snapshot)
         composingGuide?.setKeyboardFont(snapshot)
+        zenzFloatingCandidateWindow?.setKeyboardFont(snapshot)
         dictionaryFloats?.setKeyboardFont(snapshot)
         splitController?.setKeyboardFont(snapshot)
     }
@@ -17075,6 +17190,12 @@ class IMEService : InputMethodService(), LifecycleOwner, InputConnection,
         if (zenzSlotState.requestToken != zenzLiveRequestToken) return localCandidates
         if (!shouldRequestZenzLiveGenerate(input, zenzSlotState.source)) return localCandidates
 
+        if (zenzFloatingCandidatePreference) {
+            // The AI candidate lives in its own window; local candidates keep their order,
+            // including an identical candidate returned by the normal converter.
+            return localCandidates.withoutZenzLiveSlot(input)
+        }
+
         val zenzSlotCandidate = zenzSlotState.candidate ?: buildZenzLiveLoadingCandidate(input)
         val filteredLocalCandidates =
             if (zenzSlotState.candidate == null) {
@@ -17310,6 +17431,7 @@ class IMEService : InputMethodService(), LifecycleOwner, InputConnection,
             }
         }
         _zenzLiveSlotState.value = null
+        updateZenzFloatingCandidateWindow()
         zenzLiveLocalCandidatesSnapshot = emptyList()
         zenzLiveSnapshotDisplayInput = ""
         zenzLiveSnapshotRequestInput = ""
@@ -17374,6 +17496,7 @@ class IMEService : InputMethodService(), LifecycleOwner, InputConnection,
             bunsetsuTarget = bunsetsuTarget
         )
         _zenzLiveSlotState.value = loadingState
+        updateZenzFloatingCandidateWindow()
         if (bunsetsuTarget != null) {
             Timber.d(
                 "Bunsetsu Zenz live request started: focusedIndex=%d segmentReading=%s leftContext=%s requestToken=%d",
@@ -17690,7 +17813,11 @@ class IMEService : InputMethodService(), LifecycleOwner, InputConnection,
             zenzSlotState = acceptedState
         )
         setSuggestionAdapterSuggestionsOnMain(displayedCandidates)
-        if (shouldApplyZenzLiveResultToComposingText(acceptedState, resultSlot)) {
+        // In floating mode the regular strip still owns the Enter/henkan selection.
+        // Keep its composing text in sync with what those actions will commit.
+        if (!zenzFloatingCandidatePreference &&
+            shouldApplyZenzLiveResultToComposingText(acceptedState, resultSlot)
+        ) {
             isContinuousTapInputEnabled.set(true)
             lastFlickConvertedNextHiragana.set(true)
             val zenzCommitString = getCandidateCommitString(resultSlot)

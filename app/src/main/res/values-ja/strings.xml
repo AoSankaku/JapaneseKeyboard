@@ -954,6 +954,9 @@
     <string name="pref_qwerty_enable_flick_down_summary">下方向のフリック入力で大文字を入力します。</string>
     <string name="enable_ai_preference_title">AI による予測変換を有効にする</string>
     <string name="enable_ai_preference_summary">ニューラルかな漢字モデル「zenz-v3.2-xsmall」を使った逐次的な予測変換を有効にします。</string>
+    <string name="zenz_floating_candidate_title">AI候補をフローティング表示する</string>
+    <string name="zenz_floating_candidate_summary">AI変換候補を通常の候補一覧から分けて、フローティングウィンドウに表示します。</string>
+    <string name="zenz_floating_candidate_window_title">AI変換候補</string>
     <string name="zenz_profile_preference_title">zenz で使用するプロフィールの設定</string>
     <string name="zenz_profile_preference_summary">zenz が予測変換に利用するプロフィールを設定できます。\n例：この欄に「職業：医者」と入力すると、「ちゅうしゃ」と入力したときに「注射」が候補に出やすくなります。</string>
     <string name="enable_zenz_rerank_preference_title">zenz で変換候補を並び替える</string>
